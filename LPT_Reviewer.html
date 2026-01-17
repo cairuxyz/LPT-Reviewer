@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>LPT Board Reviewer ✨ AI</title>
+    
+    <script src="https://unpkg.com/react@18/umd/react.development.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.development.js" crossorigin></script>
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <style>
+        /* 3D Flip & Mobile Physics */
+        .perspective-1000 { perspective: 1000px; }
+        .transform-style-3d { transform-style: preserve-3d; }
+        .backface-hidden { backface-visibility: hidden; -webkit-backface-visibility: hidden; }
+        .rotate-y-180 { transform: rotateY(180deg); }
+        .card-front { transform: rotateY(0deg); z-index: 2; }
+        .card-back { transform: rotateY(180deg); z-index: 1; }
+        
+        /* Modern Scrollbar */
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+        
+        /* Disable long-press context menu on mobile cards */
+        .no-select { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+
+        @keyframes pulse-glow {
+            0%, 100% { box-shadow: 0 0 5px rgba(79, 70, 229, 0.2); }
+            50% { box-shadow: 0 0 15px rgba(79, 70, 229, 0.5); }
+        }
+        .ai-glow { animation: pulse-glow 3s infinite; }
+    </style>
+</head>
+<body class="bg-slate-50 text-slate-900 font-sans selection:bg-indigo-100 overflow-x-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useCallback, useRef } = React;
+
+        const apiKey = ""; // Environment handles the key
+
+        // --- AI API HELPER ---
+        const callGemini = async (prompt, system = "You are an expert LPT Board Exam coach.") => {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-09-2025:generateContent?key=${apiKey}`;
+            const fetchWithRetry = async (retries = 5, delay = 1000) => {
+                try {
+                    const res = await fetch(url, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            contents: [{ parts: [{ text: prompt }] }],
+                            systemInstruction: { parts: [{ text: system }] }
+                        })
+                    });
+                    if (!res.ok) throw new Error();
+                    const data = await res.json();
+                    return data.candidates?.[0]?.content?.parts?.[0]?.text;
+                } catch (e) {
+                    if (retries > 0) {
+                        await new Promise(r => setTimeout(r, delay));
+                        return fetchWithRetry(retries - 1, delay * 2);
+                    }
+                    throw e;
+                }
+            };
+            return fetchWithRetry();
+        };
+
+        // --- ICONS ---
+        const Icon = ({ children, size = 24, className = "" }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className}>{children}</svg>
+        );
+        const School = (p) => <Icon {...p}><path d="m4 6 8-4 8 4v10l-8 4-8-4z"/><path d="m12 22v-10"/><path d="m12 12 8-4"/><path d="m12 12-8-4"/><path d="m18 9v8.1c0 .5-.3 1-.8 1.1l-4.4.7a1.5 1.5 0 0 1-1.6-1.5V11"/></Icon>;
+        const Brain = (p) => <Icon {...p}><path d="M9.5 2A2.5 2.5 0 0 1 12 4.5v15a2.5 2.5 0 0 1-4.96.44 2.5 2.5 0 0 1-2.96-3.08 3 3 0 0 1-.34-5.58 2.5 2.5 0 0 1 1.32-4.24 2.5 2.5 0 0 1 1.98-3A2.5 2.5 0 0 1 9.5 2Z"/><path d="M14.5 2A2.5 2.5 0 0 0 12 4.5v15a2.5 2.5 0 0 0 4.96.44 2.5 2.5 0 0 0 2.96-3.08 3 3 0 0 0 .34-5.58 2.5 2.5 0 0 0-1.32-4.24 2.5 2.5 0 0 0-1.98-3A2.5 2.5 0 0 0 14.5 2Z"/></Icon>;
+        const Book = (p) => <Icon {...p}><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></Icon>;
+        const ListIcon = (p) => <Icon {...p}><line x1="8" x2="21" y1="6" y2="6"/><line x1="8" x2="21" y1="12" y2="12"/><line x1="8" x2="21" y1="18" y2="18"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></Icon>;
+        const Settings = (p) => <Icon {...p}><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.47a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.39a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></Icon>;
+        const Sparkles = (p) => <Icon {...p}><path d="m12 3 1.912 5.813a2 2 0 0 0 1.275 1.275L21 12l-5.813 1.912a2 2 0 0 0-1.275 1.275L12 21l-1.912-5.813a2 2 0 0 0-1.275-1.275L3 12l5.813-1.912a2 2 0 0 0 1.275-1.275L12 3Z"/><path d="M5 3v4"/><path d="M3 5h4"/><path d="M21 17v4"/><path d="M19 19h4"/></Icon>;
+        const MessageCircle = (p) => <Icon {...p}><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 1 1-7.6-13.6 8.5 8.5 0 0 1 4.7 2.3 8.38 8.38 0 0 1 3.8.9L21 3z"/></Icon>;
+        const ChevronLeft = (p) => <Icon {...p}><path d="m15 18-6-6 6-6"/></Icon>;
+        const ChevronRight = (p) => <Icon {...p}><path d="m9 18 6-6-6-6"/></Icon>;
+        const RotateCcw = (p) => <Icon {...p}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 12"/><path d="M3 3v9h9"/></Icon>;
+        const Plus = (p) => <Icon {...p}><path d="M5 12h14"/><path d="M12 5v14"/></Icon>;
+        const Award = (p) => <Icon {...p}><circle cx="12" cy="8" r="7"/><polyline points="8.21 13.89 7 23 12 20 17 23 15.79 13.88"/></Icon>;
+
+        // --- CORE DATA ---
+        const INITIAL_LPT_DATA = [
+            { id: 1, question: "Who is the proponent of the Social Development Theory and the ZPD?", answer: "Lev Vygotsky", category: "ProfEd", mnemonic: "V-S: Vygotsky-Social" },
+            { id: 2, question: "The Law of Effect, Exercise, and Readiness was proposed by?", answer: "Edward Thorndike", category: "ProfEd", mnemonic: "T-L: Thorndike-Laws" },
+            { id: 3, question: "Philippine Teachers Professionalization Act of 1994?", answer: "RA 7836", category: "ProfEd" },
+            { id: 4, question: "Author of Noli Me Tangere?", answer: "Jose Rizal", category: "GenEd" },
+            { id: 1001, question: "5 Pillars of Education (UNESCO)", answer: "Learning to Know, Learning to Do, Learning to Live Together, Learning to Be, Learning to Transform", category: "ProfEd", type: "list" }
+        ];
+
+        // --- COMPONENTS ---
+
+        const AIChat = ({ isOpen, onClose }) => {
+            const [msgs, setMsgs] = useState([{ r: 'ai', t: 'Hello! I am your LPT Study Coach. Ask me anything about GenEd or ProfEd!' }]);
+            const [input, setInput] = useState('');
+            const [busy, setBusy] = useState(false);
+            const scrollRef = useRef();
+
+            useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = scrollRef.current.scrollHeight; }, [msgs]);
+
+            const send = async () => {
+                if (!input.trim() || busy) return;
+                const txt = input; setInput(''); setMsgs(p => [...p, { r: 'u', t: txt }]); setBusy(true);
+                try {
+                    const res = await callGemini(txt);
+                    setMsgs(p => [...p, { r: 'ai', t: res }]);
+                } catch(e) { setMsgs(p => [...p, { r: 'ai', t: 'Network error. Try again.' }]); }
+                finally { setBusy(false); }
+            };
+
+            if (!isOpen) return null;
+
+            return (
+                <div className="fixed inset-0 z-[100] flex items-end md:items-center justify-center bg-slate-900/60 backdrop-blur-sm p-4 animate-in fade-in duration-200">
+                    <div className="bg-white w-full max-w-lg h-[85vh] rounded-t-[2.5rem] md:rounded-[2.5rem] shadow-2xl flex flex-col overflow-hidden">
+                        <div className="bg-indigo-600 p-6 flex justify-between items-center text-white">
+                            <div className="flex items-center gap-3">
+                                <Brain size={24} />
+                                <span className="font-black uppercase tracking-widest text-sm">AI Study Tutor</span>
+                            </div>
+                            <button onClick={onClose} className="text-2xl font-bold">×</button>
+                        </div>
+                        <div ref={scrollRef} className="flex-1 overflow-y-auto p-6 space-y-4 bg-slate-50">
+                            {msgs.map((m, i) => (
+                                <div key={i} className={`flex ${m.r === 'u' ? 'justify-end' : 'justify-start'}`}>
+                                    <div className={`max-w-[85%] p-4 rounded-2xl text-sm leading-relaxed shadow-sm ${m.r === 'u' ? 'bg-indigo-600 text-white rounded-br-none' : 'bg-white text-slate-700 rounded-bl-none border border-slate-100'}`}>
+                                        {m.t}
+                                    </div>
+                                </div>
+                            ))}
+                            {busy && <div className="text-xs text-indigo-500 font-black animate-pulse uppercase tracking-widest">AI is typing...</div>}
+                        </div>
+                        <div className="p-4 bg-white border-t flex gap-2">
+                            <input value={input} onChange={e=>setInput(e.target.value)} onKeyDown={e=>e.key==='Enter' && send()} placeholder="Ask a question..." className="flex-1 p-4 bg-slate-100 rounded-2xl outline-none focus:ring-2 focus:ring-indigo-500" />
+                            <button onClick={send} className="bg-indigo-600 p-4 rounded-2xl text-white shadow-lg"><Sparkles size={20}/></button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const Flashcards = ({ questions }) => {
+            const [idx, setIdx] = useState(0);
+            const [flipped, setFlipped] = useState(false);
+            const [deck, setDeck] = useState([]);
+            const [startX, setStartX] = useState(0);
+            const [explain, setExplain] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            useEffect(() => { setDeck([...questions].sort(() => Math.random() - 0.5)); }, [questions]);
+
+            const next = useCallback(() => { setFlipped(false); setExplain(''); setTimeout(() => setIdx(i => (i + 1) % deck.length), 200); }, [deck.length]);
+            const prev = useCallback(() => { setFlipped(false); setExplain(''); setTimeout(() => setIdx(i => (i - 1 + deck.length) % deck.length), 200); }, [deck.length]);
+
+            // Universal Shortcut Support
+            useEffect(() => {
+                const hk = (e) => {
+                    if (e.key === 'ArrowRight') next();
+                    if (e.key === 'ArrowLeft') prev();
+                    if (e.key === ' ' || e.key === 'Enter') setFlipped(f => !f);
+                };
+                window.addEventListener('keydown', hk);
+                return () => window.removeEventListener('keydown', hk);
+            }, [next, prev]);
+
+            const aiExplain = async (e) => {
+                e.stopPropagation(); if (loading) return;
+                setLoading(true);
+                try {
+                    const q = deck[idx];
+                    const res = await callGemini(`Explain this LPT concept clearly: Question: ${q.question}, Answer: ${q.answer}. Focus on pedagogical significance.`);
+                    setExplain(res);
+                } catch(e) { setExplain("Couldn't reach AI."); }
+                finally { setLoading(true); setLoading(false); }
+            };
+
+            if (deck.length === 0) return <div className="p-20 text-center text-slate-400">Add questions in Manage tab.</div>;
+            const card = deck[idx];
+
+            return (
+                <div className="flex flex-col items-center py-6">
+                    <div className="mb-4 text-[10px] font-black uppercase tracking-widest text-slate-400 flex items-center gap-2">
+                        <Icon size={12}><path d="M18 13V9a4 4 0 0 0-4-4H6"/><path d="m15 16 3-3-3-3"/></Icon> Swipe or use arrows to navigate
+                    </div>
+
+                    <div 
+                        className="w-full max-w-sm h-[480px] perspective-1000 px-4 no-select"
+                        onTouchStart={e => setStartX(e.touches[0].clientX)}
+                        onTouchEnd={e => {
+                            const diff = startX - e.changedTouches[0].clientX;
+                            if (diff > 60) next(); else if (diff < -60) prev();
+                        }}
+                        onClick={() => setFlipped(!flipped)}
+                    >
+                        <div className={`relative w-full h-full transition-transform duration-500 transform-style-3d ${flipped ? 'rotate-y-180' : ''}`}>
+                            {/* FRONT */}
+                            <div className="absolute w-full h-full backface-hidden bg-white rounded-[2.5rem] shadow-2xl border-4 border-slate-100 p-10 flex flex-col justify-center items-center text-center">
+                                <span className="absolute top-8 left-10 text-[10px] font-black text-slate-300">Q {idx+1}/{deck.length}</span>
+                                <span className="absolute top-8 right-10 text-[10px] font-black bg-indigo-50 text-indigo-500 px-3 py-1 rounded-full">{card.category}</span>
+                                <h3 className="text-2xl font-bold leading-tight text-slate-800">{card.question}</h3>
+                                <p className="mt-12 text-[10px] font-black tracking-[0.2em] text-indigo-300 uppercase animate-pulse">Tap to reveal</p>
+                            </div>
+                            {/* BACK */}
+                            <div className="absolute w-full h-full backface-hidden rotate-y-180 bg-indigo-600 text-white rounded-[2.5rem] shadow-2xl p-10 flex flex-col text-center overflow-y-auto">
+                                <div className="flex-1 flex flex-col justify-center items-center">
+                                    {card.type === 'list' ? (
+                                        <div className="text-left w-full space-y-2">
+                                            {card.answer.split(',').map((it, i) => <p key={i} className="font-bold text-lg"><span className="text-indigo-300">#</span> {it.trim()}</p>)}
+                                        </div>
+                                    ) : <h3 className="text-3xl font-black mb-4">{card.answer}</h3>}
+
+                                    {!explain && (
+                                        <button onClick={aiExplain} className="mt-8 px-6 py-2 bg-indigo-500 hover:bg-white hover:text-indigo-600 rounded-full text-[10px] font-black uppercase tracking-widest transition-all flex items-center gap-2 shadow-lg ai-glow">
+                                            <Sparkles size={14}/> {loading ? 'Loading...' : 'Explain with AI'}
+                                        </button>
+                                    )}
+
+                                    {explain && (
+                                        <div className="mt-6 p-4 bg-indigo-700/50 rounded-2xl text-left text-xs leading-relaxed border border-indigo-400/30">
+                                            <p className="font-black text-indigo-300 mb-2 uppercase tracking-tighter">AI Analysis:</p>
+                                            {explain}
+                                        </div>
+                                    )}
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div className="flex gap-4 mt-8">
+                        <button onClick={prev} className="p-5 bg-white rounded-2xl shadow-xl text-slate-400 hover:text-indigo-600 transition-all"><ChevronLeft size={28}/></button>
+                        <button onClick={() => setDeck([...questions].sort(() => Math.random() - 0.5))} className="p-5 bg-white rounded-2xl shadow-xl text-slate-400 hover:text-indigo-600 transition-all"><RotateCcw size={28}/></button>
+                        <button onClick={next} className="p-5 bg-indigo-600 rounded-2xl shadow-xl text-white hover:bg-indigo-700 transition-all"><ChevronRight size={28}/></button>
+                    </div>
+                </div>
+            );
+        };
+
+        const Quiz = ({ questions }) => {
+            const [pool, setPool] = useState([]);
+            const [cur, setCur] = useState(0);
+            const [score, setScore] = useState(0);
+            const [show, setShow] = useState(false);
+            const [done, setDone] = useState(false);
+            const [selected, setSelected] = useState(null);
+            const [inputs, setInputs] = useState([]);
+
+            const init = useCallback(() => {
+                setPool([...questions].sort(() => Math.random() - 0.5));
+                setCur(0); setScore(0); setSelected(null); setInputs([]); setShow(false); setDone(false);
+            }, [questions]);
+
+            useEffect(() => init(), [init]);
+            const q = pool[cur];
+            const isList = q?.type === 'list';
+
+            useEffect(() => { if (isList && q) setInputs(Array(q.answer.split(',').length).fill('')); }, [isList, q]);
+
+            const opts = useMemo(() => {
+                if (!q || isList) return [];
+                const others = questions.filter(it => it.type !== 'list' && it.answer !== q.answer).map(it => it.answer);
+                return [...others.sort(() => Math.random() - 0.5).slice(0, 3), q.answer].sort(() => Math.random() - 0.5);
+            }, [q, isList, questions]);
+
+            if (done) return <div className="text-center p-12 bg-white m-6 rounded-[2.5rem] shadow-2xl border border-indigo-50"><h2 className="text-4xl font-black mb-4 text-indigo-600">Finished!</h2><p className="text-2xl font-bold mb-8">Final Score: {score} / {pool.length}</p><button onClick={init} className="px-12 py-4 bg-indigo-600 text-white rounded-2xl font-black shadow-xl">Try Again</button></div>;
+            if (!q) return null;
+
+            return (
+                <div className="max-w-2xl mx-auto p-4 animate-in slide-in-from-bottom-4 duration-500">
+                    <div className="bg-white rounded-[2.5rem] shadow-2xl overflow-hidden border border-slate-100">
+                        <div className="p-5 bg-slate-50 flex justify-between font-black text-[10px] text-slate-400 border-b">
+                            <span>PROGRESS: {cur + 1}/{pool.length}</span>
+                            <span className="text-indigo-500">SCORE: {score}</span>
+                        </div>
+                        <div className="p-8 md:p-12">
+                            <span className="text-[10px] font-black bg-indigo-50 text-indigo-600 px-3 py-1 rounded-lg uppercase mb-4 inline-block">{q.category}</span>
+                            <h3 className="text-2xl font-bold mb-8 text-slate-800 leading-tight">{q.question}</h3>
+                            {!isList ? (
+                                <div className="grid grid-cols-1 gap-3">
+                                    {opts.map((o, i) => {
+                                        let style = "border-slate-100 bg-slate-50 hover:border-indigo-500 hover:bg-indigo-50";
+                                        if (show) {
+                                            if (o === q.answer) style = "bg-green-100 border-green-500 text-green-700";
+                                            else if (o === selected) style = "bg-red-100 border-red-500 text-red-700";
+                                            else style = "opacity-40";
+                                        }
+                                        return <button key={i} disabled={show} onClick={() => { setSelected(o); setShow(true); if(o===q.answer) setScore(s=>s+1); }} className={`w-full p-5 rounded-[1.5rem] text-left font-bold border-2 transition-all ${style}`}>{o}</button>
+                                    })}
+                                </div>
+                            ) : (
+                                <div className="space-y-3">
+                                    {inputs.map((v, i) => <input key={i} disabled={show} value={v} onChange={e=>{const n=[...inputs]; n[i]=e.target.value; setInputs(n);}} className={`w-full p-5 border-2 rounded-2xl focus:border-indigo-500 outline-none font-bold ${show ? 'bg-slate-50 opacity-60' : ''}`} placeholder={`Item ${i+1}`} />)}
+                                    {!show && <button onClick={() => { setShow(true); const correct = q.answer.split(',').every(it=>inputs.map(u=>u.trim().toLowerCase()).includes(it.trim().toLowerCase())); if(correct) setScore(s=>s+1); }} className="w-full mt-4 py-5 bg-indigo-600 text-white font-black rounded-2xl shadow-xl">Submit Answers</button>}
+                                    {show && <div className="mt-4 text-xs font-bold text-slate-400">Correct: {q.answer}</div>}
+                                </div>
+                            )}
+                        </div>
+                        {show && <div className="p-6 bg-slate-50 text-right px-10"><button onClick={() => cur < pool.length - 1 ? (setCur(c=>c+1), setShow(false)) : setDone(true)} className="px-10 py-3 bg-indigo-600 text-white rounded-xl font-black shadow-lg">Next</button></div>}
+                    </div>
+                </div>
+            );
+        };
+
+        const Manage = ({ questions, setQuestions, reset }) => {
+            const [form, setForm] = useState({ question: '', answer: '', category: 'ProfEd', mnemonic: '', type: 'standard' });
+            const [genning, setGenning] = useState(false);
+
+            const genMnemonic = async () => {
+                if (!form.answer || genning) return;
+                setGenning(true);
+                try {
+                    const res = await callGemini(`Create a very short mnemonic for LPT exam answer: "${form.answer}" related to "${form.question}". Maximum 10 words.`);
+                    setForm({...form, mnemonic: res});
+                } catch(e) {} finally { setGenning(false); }
+            };
+
+            const save = (e) => { e.preventDefault(); setQuestions([...questions, {...form, id: Date.now()}]); setForm({ question: '', answer: '', category: 'ProfEd', mnemonic: '', type: 'standard' }); };
+
+            return (
+                <div className="max-w-xl mx-auto p-4 pb-28">
+                    <div className="bg-white p-8 rounded-[2rem] shadow-2xl border border-indigo-50 mb-8">
+                        <h2 className="text-xl font-black mb-6 text-slate-800 uppercase tracking-tight flex items-center gap-2"><Plus size={20} className="text-indigo-600"/> Add Question</h2>
+                        <form onSubmit={save} className="space-y-4">
+                            <textarea required className="w-full p-4 border-2 border-slate-100 rounded-2xl outline-none focus:border-indigo-500 font-medium" placeholder="Question Text" value={form.question} onChange={e=>setForm({...form, question: e.target.value})} />
+                            <input required className="w-full p-4 border-2 border-slate-100 rounded-2xl outline-none focus:border-indigo-500 font-bold" placeholder="Answer (comma for list)" value={form.answer} onChange={e=>setForm({...form, answer: e.target.value})} />
+                            <div className="flex gap-2">
+                                <input className="flex-1 p-4 border-2 border-slate-100 rounded-2xl outline-none" placeholder="Mnemonic (Optional)" value={form.mnemonic} onChange={e=>setForm({...form, mnemonic: e.target.value})} />
+                                <button type="button" onClick={genMnemonic} className="bg-indigo-50 text-indigo-600 px-4 rounded-2xl font-black text-[10px] uppercase">{genning ? '...' : '✨ Gen'}</button>
+                            </div>
+                            <button type="submit" className="w-full py-5 bg-indigo-600 text-white font-black rounded-2xl shadow-lg">Save to Bank</button>
+                        </form>
+                    </div>
+                    <div className="space-y-3">
+                        {questions.slice().reverse().map(q => (
+                            <div key={q.id} className="bg-white p-5 rounded-2xl shadow-sm border border-slate-100 flex justify-between items-center text-sm">
+                                <div className="font-bold text-slate-700">{q.question}</div>
+                                <button onClick={()=>setQuestions(qs=>qs.filter(it=>it.id!==q.id))} className="text-red-400 font-black px-2">×</button>
+                            </div>
+                        ))}
+                    </div>
+                    <button onClick={reset} className="mt-8 text-[10px] font-black text-red-300 underline uppercase block mx-auto tracking-widest">Reset All Data</button>
+                </div>
+            );
+        };
+
+        const App = () => {
+            const [tab, setTab] = useState('flashcards');
+            const [chatOpen, setChatOpen] = useState(false);
+            const [questions, setQuestions] = useState(() => {
+                const s = localStorage.getItem('lpt_final_data');
+                return s ? JSON.parse(s) : INITIAL_LPT_DATA;
+            });
+
+            useEffect(() => localStorage.setItem('lpt_final_data', JSON.stringify(questions)), [questions]);
+
+            return (
+                <div className="min-h-screen">
+                    <header className="bg-white p-6 md:p-8 flex flex-col md:flex-row justify-between items-center gap-4 sticky top-0 z-50 border-b border-slate-100 backdrop-blur-md bg-white/80">
+                        <div className="flex items-center gap-3">
+                            <div className="p-3 bg-indigo-600 text-white rounded-2xl shadow-lg"><School size={24}/></div>
+                            <h1 className="text-xl font-black tracking-tighter text-indigo-900 uppercase">LPT Reviewer</h1>
+                        </div>
+                        <nav className="flex gap-1 p-1 bg-slate-100 rounded-2xl">
+                            {['flashcards', 'quiz', 'enumeration', 'manage'].map(t => (
+                                <button key={t} onClick={()=>setTab(t)} className={`px-5 py-2 rounded-xl text-[10px] font-black uppercase tracking-widest transition-all ${tab===t ? 'bg-indigo-600 text-white shadow-md' : 'text-slate-400 hover:text-slate-600'}`}>{t}</button>
+                            ))}
+                        </nav>
+                    </header>
+                    
+                    <main className="container mx-auto">
+                        {tab === 'flashcards' && <Flashcards questions={questions} />}
+                        {tab === 'quiz' && <Quiz questions={questions} />}
+                        {tab === 'enumeration' && (
+                            <div className="max-w-2xl mx-auto p-4 space-y-6 pb-24">
+                                {questions.filter(q=>q.type==='list').map(q=>(
+                                    <div key={q.id} className="bg-white rounded-[2.5rem] shadow-xl p-8 md:p-12 border-l-[12px] border-indigo-600">
+                                        <h3 className="text-2xl font-bold text-slate-800 mb-6 leading-tight">{q.question}</h3>
+                                        {q.answer.split(',').map((it, i)=><p key={i} className="font-bold text-indigo-700 bg-indigo-50 p-4 rounded-2xl mb-2 flex gap-4"><span className="text-indigo-300 font-black">#</span> {it.trim()}</p>)}
+                                    </div>
+                                ))}
+                            </div>
+                        )}
+                        {tab === 'manage' && <Manage questions={questions} setQuestions={setQuestions} reset={()=>confirm('Reset?') && setQuestions(INITIAL_LPT_DATA)} />}
+                    </main>
+
+                    <button 
+                        onClick={() => setChatOpen(true)}
+                        className="fixed right-6 bottom-28 md:bottom-10 z-[80] bg-indigo-600 text-white p-5 rounded-full shadow-2xl hover:scale-110 active:scale-90 transition-all border-2 border-indigo-400 ai-glow"
+                    >
+                        <MessageCircle size={28}/>
+                        <span className="absolute -top-1 -right-1 bg-indigo-100 text-indigo-900 text-[8px] font-black px-1.5 py-0.5 rounded-full uppercase">AI Tutor</span>
+                    </button>
+
+                    <AIChat isOpen={chatOpen} onClose={()=>setChatOpen(false)} />
+
+                    <footer className="fixed bottom-0 w-full bg-white/90 border-t py-4 text-[10px] font-black tracking-[0.3em] text-slate-300 uppercase backdrop-blur-md text-center">Future Licensed Teacher • Philippines</footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
